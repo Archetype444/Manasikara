@@ -9,7 +9,10 @@ import sys
 OWNER = 'Archetype444'
 NOREPLY = '235738739+Archetype444@users.noreply.github.com'
 PRIVATE_EMAIL_HASHES = {'9e19f2d8048247c6452dee80ccc65f65f1922a28ebd43fdfe27ac764efccf7d4'}
-EMAIL = re.compile(rb'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,32}')
+LOCAL = re.compile(rb'[A-Za-z0-9._%+\-]+$')
+DOMAIN = re.compile(rb'[A-Za-z0-9.\-]{1,253}\.[A-Za-z]{2,32}')
+LOCAL_CHARS = frozenset(b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._%+-')
+DOMAIN_START = frozenset(b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789')
 IDENTITY = re.compile(rb'^(?:author|committer) (.*?) <([^>]+)> ', re.M)
 
 
@@ -19,8 +22,17 @@ def git(*args, data=None):
 
 def private_value(data):
     """Recognize the known address, including ordinary UTF-16 representations."""
-    for candidate in EMAIL.findall(data.replace(b'\0', b'')):
-        if hashlib.sha256(candidate.lower()).hexdigest() in PRIVATE_EMAIL_HASHES:
+    if b'@' not in data:
+        return False
+    data = data.replace(b'\0', b'')
+    # Start at @ signs instead of retrying a greedy email pattern at every byte.
+    for marker in re.finditer(b'@', data):
+        pos = marker.start()
+        if pos == 0 or pos + 1 == len(data) or data[pos - 1] not in LOCAL_CHARS or data[pos + 1] not in DOMAIN_START:
+            continue
+        local = LOCAL.search(data[max(0, pos - 64):pos])
+        domain = DOMAIN.match(data[pos + 1:pos + 255])
+        if local and domain and hashlib.sha256((local[0] + b'@' + domain[0]).lower()).hexdigest() in PRIVATE_EMAIL_HASHES:
             return True
     return False
 
