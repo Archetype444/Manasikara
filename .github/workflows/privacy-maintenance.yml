@@ -1,0 +1,48 @@
+name: Remove obsolete email-bearing build records
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  cleanup:
+    if: github.repository_owner == 'Archetype444'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Remove build records retaining the exposed email
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util, json, os, urllib.request
+          spec = importlib.util.spec_from_file_location('privacy', '.github/privacy/guard.py')
+          guard = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(guard)
+          base = 'https://api.github.com/repos/' + os.environ['GITHUB_REPOSITORY']
+          headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28'}
+          def request(path, method='GET'):
+              with urllib.request.urlopen(urllib.request.Request(base + path, headers=headers, method=method)) as response:
+                  body = response.read()
+                  return json.loads(body) if body else None
+          def affected_runs():
+              found = []
+              page = 1
+              while True:
+                  runs = request('/actions/runs?per_page=100&page=' + str(page))['workflow_runs']
+                  found.extend(run for run in runs if guard.private_value(json.dumps(run).encode()))
+                  if len(runs) < 100:
+                      return found
+                  page += 1
+          runs = affected_runs()
+          if any(run['status'] != 'completed' for run in runs):
+              raise SystemExit('An affected build is still running. Let it finish before cleanup.')
+          for run in runs:
+              request('/actions/runs/' + str(run['id']), 'DELETE')
+          if affected_runs():
+              raise SystemExit('An email-bearing build record remains.')
+          print(json.dumps({'obsolete_email_bearing_runs_removed': len(runs), 'remaining_matches': 0, 'published_release_assets_changed': False}))
+          PY
