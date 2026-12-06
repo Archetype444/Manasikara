@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 "$(git rev-parse --show-toplevel)/.github/privacy/guard.py" staged
+exec python3 "$(git rev-parse --git-path privacy/guard.py)" staged

@@ -92,6 +92,11 @@ class PrivacyTests(unittest.TestCase):
         self.run_git('commit', '-qm', 'remove contact data')
         self.assertNotEqual(self.run_python(self.guard, 'all').returncode, 0)
 
+    def test_hooks_stay_active_without_tracked_policy_files(self):
+        shutil.rmtree(self.root / '.github')
+        self.stage(FAKE.encode())
+        self.assertNotEqual(self.run_git('commit', '-qm', 'upstream contribution', check=False).returncode, 0)
+
 
 if __name__ == '__main__':
     unittest.main()
